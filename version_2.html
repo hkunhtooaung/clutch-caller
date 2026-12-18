@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Clutch Caller</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111; color: #eee; padding: 30px; max-width: 700px; margin: auto; }
+  h1 { margin-top: 0; }
+  #bm { display: inline-block; background: #22c55e; color: #000; padding: 14px 26px; border-radius: 10px;
+        font-size: 20px; font-weight: bold; text-decoration: none; cursor: grab; }
+  ol li { margin: 8px 0; }
+  .test { margin-top: 40px; padding: 20px; background: #1c1c1c; border-radius: 12px; text-align: center; }
+  #testTime { font-size: 80px; font-variant-numeric: tabular-nums; }
+  button { font-size: 18px; padding: 10px 22px; margin: 4px; border: none; border-radius: 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h1>Clutch Caller</h1>
+  <p><a id="bm" href="#">Clutch Caller</a></p>
+  <ol>
+    <li>Drag the green button to your bookmarks bar (Cmd+Shift+B shows the bar).</li>
+    <li>Open the page with the timer.</li>
+    <li>Click the <b>Clutch Caller</b> bookmark.</li>
+    <li>Click the timer number. It says 10, 13, 15, 16, 17, 18, then "out" at 20.</li>
+    <li>Interruptions: press Start in the box. Every 10 minutes it says first, second, third, fourth interrupt, then stops and resets. Pause holds the countdown; Stop resets it.</li>
+    <li>Press Esc or the x to close the box.</li>
+  </ol>
+
+  <div class="test">
+    <div>Test timer: click the bookmark (or the Try button), then click this number</div>
+    <div id="testTime">0.00</div>
+    <button id="testStart">Start</button>
+    <button id="testReset">Reset</button>
+    <button id="tryHere">Try Here</button>
+  </div>
+
+<script>
+/* ===== The watcher. This runs on the other page. ===== */
+function clutchCaller() {
+  if (window.__clutchCaller) { return; }
+  window.__clutchCaller = true;
+
+  /* Seconds to call out, and what to say. out: true flashes red. */
+  var CALLS = [
+    { sec: 10, say: '10' },
+    { sec: 13, say: '13' },
+    { sec: 15, say: '15' },
+    { sec: 16, say: '16' },
+    { sec: 17, say: '17' },
+    { sec: 18, say: '18' },
+    { sec: 20, say: 'out, out, out, out, out', out: true }
+  ];
+
+  /* Interruptions: minutes between each, and what to say. */
+  var INTERRUPT_MIN = 10;
+  var INTERRUPTS = ['first interrupt', 'second interrupt', 'third interrupt', 'fourth interrupt'];
+
+  var box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;background:#111;color:#fff;' +
+    'font:16px system-ui,sans-serif;padding:10px 14px;border-radius:10px;box-shadow:0 2px 12px #0008;min-width:220px';
+  var btn = 'border:none;border-radius:6px;padding:5px 10px;margin:2px;font:14px system-ui,sans-serif;cursor:pointer;';
+  box.innerHTML = '<b>Clutch Caller</b> <span data-x style="float:right;cursor:pointer">\u2715</span>' +
+    '<div data-msg style="margin-top:6px;color:#facc15">Click the timer number...</div>' +
+    '<div data-val style="font-size:28px;margin-top:4px"></div>' +
+    '<div style="border-top:1px solid #333;margin-top:8px;padding-top:8px">' +
+      '<b>Interruptions</b>' +
+      '<div data-dots style="margin:6px 0;font-size:20px;letter-spacing:4px"></div>' +
+      '<div data-left style="font-size:24px;font-variant-numeric:tabular-nums">' + INTERRUPT_MIN + ':00</div>' +
+      '<div data-imsg style="color:#93c5fd;font-size:14px;min-height:18px">Stopped</div>' +
+      '<button data-start style="' + btn + 'background:#22c55e;color:#000">Start</button>' +
+      '<button data-pause style="' + btn + 'background:#eab308;color:#000">Pause</button>' +
+      '<button data-stop style="' + btn + 'background:#ef4444;color:#fff">Stop</button>' +
+      '<br><button data-back style="' + btn + 'background:#374151;color:#fff">\u25C0 Back</button>' +
+      '<button data-fwd style="' + btn + 'background:#374151;color:#fff">Next \u25B6</button>' +
+      '<div style="margin-top:6px;font-size:14px;color:#aaa">Done so far: ' +
+        '<b data-total style="color:#fff;font-size:18px">0</b> ' +
+        '<span data-reset title="Reset count" style="cursor:pointer;margin-left:6px">\u21BA</span></div>' +
+    '</div>';
+  document.body.appendChild(box);
+  document.body.appendChild(box);
+
+  var drag = null;
+  var handle = box.querySelector('b');
+  handle.style.cursor = 'move';
+  handle.addEventListener('mousedown', function (e) {
+    var r = box.getBoundingClientRect();
+    drag = { x: e.clientX - r.left, y: e.clientY - r.top };
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!drag) { return; }
+    box.style.left = (e.clientX - drag.x) + 'px';
+    box.style.top = (e.clientY - drag.y) + 'px';
+    box.style.right = 'auto';
+    box.style.bottom = 'auto';
+  });
+  document.addEventListener('mouseup', function () { drag = null; });
+
+  function q(n) { return box.querySelector('[data-' + n + ']'); }
+
+  function q(n) { return box.querySelector('[data-' + n + ']'); }
+  var msg = q('msg'), val = q('val');
+
+  var target = null, timer = null, observer = null;
+  var fired = {}, last = -1;
+
+  function speak(text) {
+    if (!window.speechSynthesis) { return; }
+    speechSynthesis.cancel();
+    speechSynthesis.resume();
+    var u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.1;
+    u.volume = 1;
+    window.__clutchU = u;
+    setTimeout(function () { speechSynthesis.speak(u); }, 30);
+  }
+
+  /* Turns "12", "12.34", "0:12", "00:12.5" into seconds */
+  function toSeconds(text) {
+    var m = text.replace(/\s/g, '').match(/(?:(\d+):)?(\d+(?:\.\d+)?)/);
+    if (!m) { return null; }
+    return (m[1] ? parseInt(m[1], 10) * 60 : 0) + parseFloat(m[2]);
+  }
+
+  function check() {
+    if (!target || !target.isConnected) { return; }
+    var s = toSeconds(target.textContent);
+    if (s === null) { return; }
+    val.textContent = s.toFixed(2) + 's';
+    if (s < last) { fired = {}; msg.textContent = 'New clutch'; }
+    last = s;
+    CALLS.forEach(function (c, i) {
+      if (!fired[i] && s >= c.sec) {
+        fired[i] = true;
+        speak(c.say);
+        msg.textContent = c.out ? 'OUT' : c.say;
+        box.style.background = c.out ? '#7f1d1d' : '#4a3b00';
+        setTimeout(function () { box.style.background = '#111'; }, c.out ? 2000 : 600);
+      }
+    });
+  }
+
+  /* ===== Interruption timer ===== */
+  var PERIOD = 10 * 60 * 1000;
+  var iState = 'stopped', iEnd = 0, iLeft = PERIOD, iStep = 0, iTimer = null;
+  var KEY = 'clutchCallerInterrupts';
+  var total = parseInt(localStorage.getItem(KEY) || '0', 10) || 0;
+
+  function fmtLeft(ms) {
+    var t = Math.ceil(ms / 1000), m = Math.floor(t / 60), s = t % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function drawI() {
+    var d = '';
+    for (var i = 0; i < INTERRUPTS.length; i++) { d += i < iStep ? '\u25CF' : '\u25CB'; }
+    q('dots').textContent = d;
+    q('total').textContent = total;
+    q('left').textContent = fmtLeft(iState === 'running' ? Math.max(0, iEnd - Date.now()) : iLeft);
+    q('pause').textContent = iState === 'paused' ? 'Resume' : 'Pause';
+  }
+  function iTick() {
+    if (iState !== 'running') { return; }
+    if (Date.now() >= iEnd) {
+      var say = INTERRUPTS[iStep];
+      iStep++;
+      total++;
+      localStorage.setItem(KEY, total);
+      speak(say);
+      q('imsg').textContent = say.toUpperCase();
+      box.style.background = '#1e3a8a';
+      setTimeout(function () { box.style.background = '#111'; }, 1500);
+      if (iStep >= INTERRUPTS.length) { iStep = 0; }
+      iEnd = Date.now() + PERIOD;
+    }
+    drawI();
+  }
+  function iStart() {
+    if (iState === 'running') { return; }
+    if (iState === 'stopped') { iStep = 0; iLeft = PERIOD; }
+    iEnd = Date.now() + iLeft;
+    iState = 'running';
+    q('imsg').textContent = 'Running';
+    clearInterval(iTimer);
+    iTimer = setInterval(iTick, 250);
+    speak(' ');
+    drawI();
+  }
+  function iPause() {
+    if (iState === 'running') {
+      iLeft = Math.max(0, iEnd - Date.now()); iState = 'paused'; clearInterval(iTimer);
+      q('imsg').textContent = 'Paused';
+    } else if (iState === 'paused') { iStart(); return; }
+    drawI();
+  }
+  function iStop() {
+    clearInterval(iTimer); iState = 'stopped'; iStep = 0; iLeft = PERIOD;
+    q('imsg').textContent = 'Stopped';
+    drawI();
+  }
+  q('start').onclick = iStart;
+  q('pause').onclick = iPause;
+  q('stop').onclick = iStop;
+  function iJump(dir) {
+    iStep = (iStep + dir + INTERRUPTS.length) % INTERRUPTS.length;
+    total = Math.max(0, total + dir);
+    localStorage.setItem(KEY, total);
+    iLeft = PERIOD;
+    if (iState === 'running') { iEnd = Date.now() + PERIOD; }
+    if (iState === 'stopped') { iState = 'paused'; }
+    q('imsg').textContent = 'Next up: ' + INTERRUPTS[iStep];
+    drawI();
+  }
+  q('back').onclick = function () { iJump(-1); };
+  q('fwd').onclick = function () { iJump(1); };
+  q('reset').onclick = function () {
+    if (confirm('Reset the interruption count to 0?')) { total = 0; localStorage.setItem(KEY, 0); drawI(); }
+  };
+  drawI();
+
+  function pick(e) {
+    if (box.contains(e.target)) { return; }
+    e.preventDefault(); e.stopPropagation();
+    target = e.target;
+    document.removeEventListener('click', pick, true);
+    target.style.outline = '2px solid #22c55e';
+    msg.textContent = 'Watching: "' + target.textContent.trim().slice(0, 20) + '"';
+    speak(' ');
+    observer = new MutationObserver(check);
+    observer.observe(target, { childList: true, characterData: true, subtree: true });
+    timer = setInterval(check, 50);
+  }
+
+  function esc(e) { if (e.key === 'Escape') { stop(); } }
+
+  function stop() {
+    clearInterval(timer);
+    clearInterval(iTimer);
+    if (observer) { observer.disconnect(); }
+    document.removeEventListener('click', pick, true);
+    document.removeEventListener('keydown', esc);
+    if (target) { target.style.outline = ''; }
+    if (window.speechSynthesis) { speechSynthesis.cancel(); }
+    box.remove();
+    window.__clutchCaller = false;
+  }
+
+  document.addEventListener('click', pick, true);
+  document.addEventListener('keydown', esc);
+  q('x').onclick = stop;
+}
+
+/* ===== Build the bookmark link from the function above ===== */
+document.getElementById('bm').href =
+  'javascript:' + encodeURIComponent('(' + clutchCaller.toString() + ')();void 0;');
+document.getElementById('bm').addEventListener('click', function (e) {
+  e.preventDefault();
+  alert('Drag this button to your bookmarks bar instead of clicking it.');
+});
+
+/* ===== Test timer, so you can try it on this page ===== */
+var tStart = null;
+function tTick() {
+  if (tStart !== null) {
+    document.getElementById('testTime').textContent = ((performance.now() - tStart) / 1000).toFixed(2);
+  }
+  requestAnimationFrame(tTick);
+}
+document.getElementById('testStart').onclick = function () {
+  if (tStart === null) { tStart = performance.now(); this.textContent = 'Stop'; }
+  else { tStart = null; this.textContent = 'Start'; }
+};
+document.getElementById('testReset').onclick = function () {
+  tStart = null;
+  document.getElementById('testStart').textContent = 'Start';
+  document.getElementById('testTime').textContent = '0.00';
+};
+document.getElementById('tryHere').onclick = function (e) {
+  e.stopPropagation();
+  setTimeout(clutchCaller, 0);
+};
+requestAnimationFrame(tTick);
+</script>
+</body>
+</html>
