@@ -1,6 +1,6 @@
 # Clutch Caller
 
-![Downloads](https://img.shields.io/github/downloads/hkunhtooaung/clutch-caller/total?style=for-the-badge&color=brightgreen)
+![Downloads](https://img.shields.io/github/downloads/hkunhtooaung/clutch-caller/total?style=for-the-badge&color=brightgreen&v=2)
 ![Version](https://img.shields.io/github/v/release/hkunhtooaung/clutch-caller?style=for-the-badge)
 ![Language](https://img.shields.io/badge/JavaScript-Vanilla-yellow?style=for-the-badge)
 
